@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="룰렛">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f5fb">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141724">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>룰렛</title>
+<style>
+:root{--bg:#f3f5fb;--card:#fff;--ink:#1c2033;--sub:#69708a;--line:#e1e5f0;--accent:#3d4ee6;--danger:#d23b4e}
+@media (prefers-color-scheme:dark){:root{--bg:#141724;--card:#1f2334;--ink:#eef0f8;--sub:#9aa1bb;--line:#323850;--accent:#6c7bff;--danger:#ff7183;color-scheme:dark}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif}
+main{max-width:460px;margin:auto;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 32px)}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.4}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tabs{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;scrollbar-width:none}
+.tabs button{flex:none;max-width:12em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:8px 14px;border-radius:99px;background:var(--card);border:1px solid var(--line)}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.wheel{position:relative;margin:8px auto 4px;width:min(100%,400px,58vh);aspect-ratio:1}
+canvas{width:100%;height:100%;display:block}
+.pin{position:absolute;left:50%;top:-6px;margin-left:-15px;width:30px;height:36px;background:var(--ink);clip-path:polygon(0 0,100% 0,50% 100%);z-index:1}
+#spin{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:26%;height:26%;border-radius:50%;background:#fff;color:#1c2033;font-weight:800;font-size:20px;box-shadow:0 3px 14px #0005}
+#spin:disabled{opacity:1;color:#9aa1bb}
+#result{min-height:96px;text-align:center;padding:8px 0}
+#winner{font-size:30px;font-weight:800;overflow-wrap:anywhere}
+.hint{color:var(--sub);font-size:14px}
+.pill{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-size:14px}
+section{background:var(--card);border-radius:18px;padding:14px}
+.row{display:flex;align-items:center;gap:8px}
+input[type=text]{min-width:0;flex:1;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+#name{font-weight:700;font-size:18px}
+ul{list-style:none;margin:10px 0;padding:0}
+li{padding:6px 0}
+li input[type=checkbox]{width:22px;height:22px;flex:none;margin:0;accent-color:var(--accent)}
+li.off input[type=text]{color:var(--sub);text-decoration:line-through}
+.weight{flex:none;display:flex;align-items:center}
+.weight button{width:30px;height:36px;font-size:20px;color:var(--sub)}
+.weight span{min-width:1.6em;text-align:center;font-variant-numeric:tabular-nums}
+.del{width:30px;height:36px;color:var(--sub);font-size:20px;flex:none}
+#add{flex:none;padding:10px 16px;border-radius:10px;background:var(--accent);color:#fff;font-weight:700}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.tools button{background:var(--bg)}
+.danger{color:var(--danger)}
+footer{margin-top:14px;text-align:center}
+</style>
+</head>
+<body>
+<main>
+  <nav class="tabs" id="tabs" aria-label="저장한 룰렛"></nav>
+  <div class="wheel"><div class="pin"></div><canvas id="wheel" role="img" aria-label="룰렛"></canvas><button id="spin">돌리기</button></div>
+  <div id="result" aria-live="polite">
+    <div id="winner"></div>
+    <div class="hint" id="hint"></div>
+    <button class="pill" id="exclude" hidden>이 항목 빼기</button>
+  </div>
+  <section id="editor">
+    <div class="row"><input type="text" id="name" aria-label="룰렛 이름" placeholder="룰렛 이름"></div>
+    <ul id="items"></ul>
+    <form class="row" id="form">
+      <input type="text" id="new" placeholder="항목 추가 (쉼표로 여러 개)" autocomplete="off" enterkeyhint="done">
+      <button id="add">추가</button>
+    </form>
+    <div class="tools">
+      <button class="pill" id="all">모두 다시 넣기</button>
+      <button class="pill" id="sound"></button>
+      <button class="pill danger" id="remove">룰렛 삭제</button>
+    </div>
+  </section>
+  <footer class="hint" id="status"></footer>
+</main>
+<script>
+const KEY='roulette.v1';
+const COLORS=['#ff6b6b','#ffa94d','#ffd43b','#69db7c','#38d9a9','#4dabf7','#748ffc','#b197fc','#f783ac'];
+const $=id=>document.getElementById(id);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const item=t=>({text:t,weight:1,on:true});
+const preset=(name,list)=>({id:uid(),name,items:list.map(item)});
+let data;
+try{data=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!data||!data.wheels||!data.wheels.length){
+  data={wheels:[preset('점심 메뉴',['김치찌개','돈까스','국밥','파스타','초밥','햄버거']),preset('당첨 뽑기',['당첨','꽝','꽝','꽝'])],sound:true};
+  data.current=data.wheels[0].id;
+}
+let angle=0,spinning=false,last=null,audio=null,armed=0;
+const cur=()=>data.wheels.find(w=>w.id===data.current)||data.wheels[0];
+const active=()=>cur().items.filter(i=>i.on&&i.text.trim());
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(data))}
+  catch(e){$('status').textContent='저장할 수 없어요. 개인정보 보호 모드인지 확인해 주세요.'}
+}
+function colorAt(i,n){ // 처음과 끝 칸이 같은 색으로 붙지 않게
+  let c=i%COLORS.length;
+  if(i===n-1&&n>1&&c===0)c=4;
+  return COLORS[c];
+}
+function draw(){
+  const cv=$('wheel'),size=Math.round(cv.clientWidth*(devicePixelRatio||1))||600;
+  if(cv.width!==size)cv.width=cv.height=size;
+  const g=cv.getContext('2d'),r=size/2,list=active();
+  g.clearRect(0,0,size,size);
+  g.save();g.translate(r,r);g.rotate(angle);
+  if(!list.length){g.fillStyle='#c5cadb';g.beginPath();g.arc(0,0,r-2,0,7);g.fill()}
+  const total=list.reduce((s,i)=>s+i.weight,0);
+  let a=-Math.PI/2;
+  list.forEach((it,n)=>{
+    const w=it.weight/total*Math.PI*2;
+    g.fillStyle=colorAt(n,list.length);
+    g.beginPath();g.moveTo(0,0);g.arc(0,0,r-2,a,a+w);g.closePath();g.fill();
+    g.strokeStyle='#fff';g.lineWidth=size/300;g.stroke();
+    g.save();g.rotate(a+w/2);
+    const font=Math.max(size/50,Math.min(size/20,w*r*.5));
+    g.font=`700 ${font}px -apple-system,"Apple SD Gothic Neo",sans-serif`;
+    g.fillStyle='#1c2033';g.textAlign='right';g.textBaseline='middle';
+    let t=it.text.trim();
+    const max=r*.6;
+    if(g.measureText(t).width>max){
+      while(t.length>1&&g.measureText(t+'…').width>max)t=t.slice(0,-1);
+      t+='…';
+    }
+    g.fillText(t,r*.91,0);g.restore();
+    a+=w;
+  });
+  g.restore();
+}
+function el(tag,props){return Object.assign(document.createElement(tag),props)}
+function refresh(){
+  const n=active().length;
+  $('spin').disabled=spinning||n<2;
+  $('hint').textContent=spinning?'':n<2?'항목을 2개 이상 넣어 주세요':last?'':'가운데 버튼을 눌러 돌려 보세요';
+  draw();
+}
+function clearResult(){last=null;$('winner').textContent='';$('exclude').hidden=true}
+function renderTabs(){
+  const box=$('tabs');box.replaceChildren();
+  data.wheels.forEach(w=>{
+    const b=el('button',{textContent:w.name||'이름 없음',onclick(){if(spinning)return;data.current=w.id;clearResult();save();render()}});
+    b.dataset.id=w.id;b.setAttribute('aria-pressed',w.id===cur().id);box.append(b);
+  });
+  box.append(el('button',{textContent:'+ 새 룰렛',onclick(){
+    if(spinning)return;
+    const w=preset('새 룰렛',[]);data.wheels.push(w);data.current=w.id;clearResult();save();render();$('name').select();
+  }}));
+}
+function renderItems(){
+  const ul=$('items');ul.replaceChildren();
+  cur().items.forEach((it,n)=>{
+    const li=el('li',{className:'row'+(it.on?'':' off')});
+    const change=()=>{clearResult();save();refresh()};
+    const chk=el('input',{type:'checkbox',checked:it.on,onchange(){it.on=chk.checked;li.classList.toggle('off',!it.on);change()}});
+    chk.setAttribute('aria-label','룰렛에 포함');
+    const txt=el('input',{type:'text',value:it.text,oninput(){it.text=txt.value;change()}});
+    txt.setAttribute('aria-label','항목 '+(n+1));
+    const num=el('span',{textContent:it.weight});
+    const step=d=>{it.weight=Math.min(20,Math.max(1,it.weight+d));num.textContent=it.weight;change()};
+    const minus=el('button',{type:'button',textContent:'−',onclick:()=>step(-1)});minus.setAttribute('aria-label','비중 줄이기');
+    const plus=el('button',{type:'button',textContent:'+',onclick:()=>step(1)});plus.setAttribute('aria-label','비중 늘리기');
+    const w=el('div',{className:'weight',title:'비중'});w.append(minus,num,plus);
+    const del=el('button',{type:'button',className:'del',textContent:'×',onclick(){cur().items.splice(n,1);renderItems();change()}});
+    del.setAttribute('aria-label','삭제');
+    li.append(chk,txt,w,del);ul.append(li);
+  });
+}
+function disarm(){clearTimeout(armed);armed=0;$('remove').textContent='룰렛 삭제'}
+function render(){
+  disarm();renderTabs();renderItems();
+  $('name').value=cur().name;
+  $('sound').textContent=data.sound?'소리 켜짐':'소리 꺼짐';
+  refresh();
+}
+function lock(v){
+  spinning=v;
+  document.querySelectorAll('#editor input,#editor button,#tabs button').forEach(e=>e.disabled=v);
+}
+function tick(){
+  if(!data.sound||!audio)return;
+  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+  o.frequency.value=900;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.04);
+  o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.05);
+}
+function random(){const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]/4294967296}
+function spin(){
+  const list=active();
+  if(spinning||list.length<2)return;
+  if(data.sound){
+    try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch(e){}
+  }
+  clearResult();
+  // 당첨을 먼저 뽑고(비중 반영) 그 칸에 멈추도록 회전
+  const total=list.reduce((s,i)=>s+i.weight,0);
+  let x=random()*total,k=0,before=0;
+  while(x>=list[k].weight){x-=list[k].weight;before+=list[k].weight;k++}
+  const TAU=Math.PI*2;
+  const spot=(before+list[k].weight*(.08+random()*.84))/total*TAU;
+  const from=angle,delta=((TAU-spot-from)%TAU+TAU)%TAU+TAU*6;
+  const dur=matchMedia('(prefers-reduced-motion:reduce)').matches?600:4800;
+  const slice=TAU/Math.max(list.length,8);
+  let start,mark=Math.floor(from/slice);
+  lock(true);refresh();
+  function frame(now){
+    start=start??now;
+    const p=Math.min(1,(now-start)/dur);
+    angle=from+delta*(1-Math.pow(1-p,4));
+    const m=Math.floor(angle/slice);
+    if(m!==mark){mark=m;tick()}
+    draw();
+    if(p<1)return requestAnimationFrame(frame);
+    angle%=TAU;lock(false);last=list[k];
+    $('winner').textContent=last.text.trim();
+    $('exclude').hidden=false;
+    refresh();
+  }
+  requestAnimationFrame(frame);
+}
+$('spin').onclick=spin;
+$('exclude').onclick=()=>{if(!last)return;last.on=false;clearResult();save();renderItems();refresh()};
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  const list=$('new').value.split(/[,，\n]/).map(s=>s.trim()).filter(Boolean);
+  if(!list.length)return;
+  cur().items.push(...list.map(item));$('new').value='';clearResult();save();renderItems();refresh();
+};
+$('name').oninput=()=>{
+  cur().name=$('name').value;save();
+  const b=document.querySelector(`#tabs [data-id="${cur().id}"]`);if(b)b.textContent=cur().name||'이름 없음';
+};
+$('all').onclick=()=>{cur().items.forEach(i=>i.on=true);clearResult();save();renderItems();refresh()};
+$('sound').onclick=()=>{data.sound=!data.sound;save();$('sound').textContent=data.sound?'소리 켜짐':'소리 꺼짐'};
+$('remove').onclick=()=>{
+  if(!armed){$('remove').textContent='한 번 더 누르면 삭제';armed=setTimeout(disarm,3000);return}
+  data.wheels=data.wheels.filter(w=>w.id!==cur().id);
+  if(!data.wheels.length)data.wheels.push(preset('새 룰렛',[]));
+  data.current=data.wheels[0].id;clearResult();save();render();
+};
+addEventListener('resize',draw);
+render();
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js')
+    .then(()=>navigator.serviceWorker.ready)
+    .then(()=>{$('status').textContent='오프라인에서도 쓸 수 있어요'})
+    .catch(()=>{$('status').textContent='오프라인 저장에 실패했어요. 인터넷에 연결한 채 다시 열어 주세요.'});
+}
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+</script>
+</body>
+</html>
